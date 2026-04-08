@@ -15,9 +15,16 @@ st.title("萬用關聯規則分析系統")
 # --- 1. 資料處理快取 ---
 @st.cache_data
 def process_data(uploaded_file, target_col):
-    df = pd.read_excel(uploaded_file)
-    # 處理交易項目：轉字串 -> 分隔 -> 去空格
-    transactions = df[target_col].apply(lambda x: [i.strip() for i in str(x).split(",")])
+    # 判斷檔案格式讀取
+    if uploaded_file.name.endswith('.csv'):
+        df = pd.read_csv(uploaded_file, encoding='utf-8-sig')
+    else:
+        df = pd.read_excel(uploaded_file)
+        
+    # --- 去重機制修正 ---
+    # 使用 set() 確保同一個儲存格內的重複項目只會被計入一次
+    transactions = df[target_col].apply(lambda x: list(set([i.strip() for i in str(x).split(",") if i.strip()])))
+    
     te = TransactionEncoder()
     te_array = te.fit(transactions).transform(transactions)
     df_encoded = pd.DataFrame(te_array, columns=te.columns_)
@@ -52,10 +59,16 @@ def draw_relationship_graph(rules_df, target_item):
     st.pyplot(fig)
 
 # --- 3. 檔案上傳與預覽 ---
-uploaded_file = st.file_uploader("請上傳 Excel 檔案", type=["xlsx", "xls"])
+# 修改支援的副檔名清單
+uploaded_file = st.file_uploader("請上傳 Excel 或 CSV 檔案", type=["xlsx", "xls", "csv"])
 
 if uploaded_file:
-    df_preview = pd.read_excel(uploaded_file)
+    # 預覽部分也加入格式判斷
+    if uploaded_file.name.endswith('.csv'):
+        df_preview = pd.read_csv(uploaded_file, encoding='utf-8-sig')
+    else:
+        df_preview = pd.read_excel(uploaded_file)
+        
     st.write("### 原始資料預覽 (前 5 筆)")
     st.dataframe(df_preview.head(), use_container_width=True)
 
@@ -88,19 +101,16 @@ if uploaded_file:
         tab1, tab2 = st.tabs(["數據報表與篩選", "關聯視覺化圖表"])
 
         with tab1:
-            # --- 新增：排行榜區塊 ---
             st.subheader("關鍵指標排行榜")
             metric_col = st.radio("選擇排行指標：", ["support", "confidence", "lift"], horizontal=True)
             
             top_k_df = rules.sort_values(metric_col, ascending=False).head(10).copy()
-            # 轉換格式供閱讀
             top_k_df["antecedents"] = top_k_df["antecedents"].apply(lambda x: ', '.join(list(x)))
             top_k_df["consequents"] = top_k_df["consequents"].apply(lambda x: ', '.join(list(x)))
             
             st.table(top_k_df[["antecedents", "consequents", "support", "confidence", "lift"]])
             st.divider()
 
-            # --- 原有篩選器 ---
             st.subheader("進階自定義篩選")
             c1, c2 = st.columns(2)
             all_items = sorted(list(set().union(*rules["antecedents"]).union(*rules["consequents"])))
@@ -135,4 +145,4 @@ if uploaded_file:
             if target_book:
                 draw_relationship_graph(rules, target_book)
 else:
-    st.info("請上傳 Excel 檔案以開始分析。")
+    st.info("請上傳檔案以開始分析。")
