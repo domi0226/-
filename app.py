@@ -6,8 +6,8 @@ import networkx as nx
 import matplotlib.pyplot as plt
 
 # 頁面配置
-st.set_page_config(page_title="圖書關聯分析系統 V2", layout="wide")
-plt.rcParams['font.sans-serif'] = ['Arial Unicode MS'] # Mac 字體，Windows 可改 Microsoft JhengHei
+st.set_page_config(page_title="圖書關聯分析系統 V2.1", layout="wide")
+plt.rcParams['font.sans-serif'] = ['Arial Unicode MS'] 
 plt.rcParams['axes.unicode_minus'] = False
 
 st.title("萬用關聯規則分析系統")
@@ -55,12 +55,10 @@ def draw_relationship_graph(rules_df, target_item):
 uploaded_file = st.file_uploader("請上傳 Excel 檔案", type=["xlsx", "xls"])
 
 if uploaded_file:
-    # 讀取並直接顯示預覽 (解決你不見的問題)
     df_preview = pd.read_excel(uploaded_file)
     st.write("### 原始資料預覽 (前 5 筆)")
     st.dataframe(df_preview.head(), use_container_width=True)
 
-    # 欄位選擇
     all_cols = df_preview.columns.tolist()
     default_idx = all_cols.index("items") if "items" in all_cols else 0
     target_col = st.selectbox("請選擇包含『交易項目』的欄位", all_cols, index=default_idx)
@@ -87,11 +85,23 @@ if uploaded_file:
     # --- 4. 結果分頁展示 ---
     if 'rules_data' in st.session_state and st.session_state['rules_data'] is not None:
         rules = st.session_state['rules_data']
-        
         tab1, tab2 = st.tabs(["數據報表與篩選", "關聯視覺化圖表"])
 
         with tab1:
-            st.subheader("進階篩選器")
+            # --- 新增：排行榜區塊 ---
+            st.subheader("關鍵指標排行榜")
+            metric_col = st.radio("選擇排行指標：", ["support", "confidence", "lift"], horizontal=True)
+            
+            top_k_df = rules.sort_values(metric_col, ascending=False).head(10).copy()
+            # 轉換格式供閱讀
+            top_k_df["antecedents"] = top_k_df["antecedents"].apply(lambda x: ', '.join(list(x)))
+            top_k_df["consequents"] = top_k_df["consequents"].apply(lambda x: ', '.join(list(x)))
+            
+            st.table(top_k_df[["antecedents", "consequents", "support", "confidence", "lift"]])
+            st.divider()
+
+            # --- 原有篩選器 ---
+            st.subheader("進階自定義篩選")
             c1, c2 = st.columns(2)
             all_items = sorted(list(set().union(*rules["antecedents"]).union(*rules["consequents"])))
             
@@ -102,7 +112,6 @@ if uploaded_file:
                 sel_cons = st.multiselect("後項 (Consequents) 包含：", all_items)
                 max_cons = st.number_input("後項最大數量：", 1, 10, 5)
 
-            # 篩選邏輯
             mask = (rules["antecedents"].apply(len) <= max_ante) & (rules["consequents"].apply(len) <= max_cons)
             if sel_ante: mask &= rules["antecedents"].apply(lambda x: any(i in x for i in sel_ante))
             if sel_cons: mask &= rules["consequents"].apply(lambda x: any(i in x for i in sel_cons))
@@ -110,13 +119,11 @@ if uploaded_file:
             filtered_df = rules[mask].copy()
             
             if not filtered_df.empty:
-                # 整理顯示格式
                 disp_df = filtered_df.copy()
                 disp_df["antecedents"] = disp_df["antecedents"].apply(lambda x: ', '.join(list(x)))
                 disp_df["consequents"] = disp_df["consequents"].apply(lambda x: ', '.join(list(x)))
                 st.dataframe(disp_df.sort_values("lift", ascending=False), use_container_width=True)
                 
-                # 下載按鈕
                 csv = disp_df.to_csv(index=False).encode('utf-8-sig')
                 st.download_button("下載篩選後的 CSV", csv, "rules_results.csv", "text/csv")
             else:
